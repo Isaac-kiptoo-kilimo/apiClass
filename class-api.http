@@ -1,0 +1,86 @@
+@baseUrl = http://localhost:3000
+# Change these to match ADMIN_EMAIL and ADMIN_PASSWORD in .env if customized.
+@adminEmail = admin@gmail.com
+@adminPassword = Admin123
+@testUserEmail = http-test-user@example.com
+@testUserPassword = TestUser123!
+
+### Confirm the API can ping MongoDB
+GET {{baseUrl}}/api/health
+
+### Log in as the seeded admin
+# @name login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{adminEmail}}",
+  "password": "{{adminPassword}}"
+}
+
+### Register a user (public; role is assigned as "user")
+# @name registerUser
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "name": "HTTP Test User",
+  "email": "{{testUserEmail}}",
+  "password": "{{testUserPassword}}"
+}
+
+### List all users (admin only; passwords are never returned)
+# @name listUsers
+GET {{baseUrl}}/api/users
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Get the newly registered user by ID (admin only)
+GET {{baseUrl}}/api/users/{{registerUser.response.body.$.user.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Update the newly registered user's name (admin only)
+PATCH {{baseUrl}}/api/users/{{registerUser.response.body.$.user.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "name": "Updated HTTP Test User"
+}
+
+### Delete the test user (admin only)
+DELETE {{baseUrl}}/api/users/{{registerUser.response.body.$.user.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Create a product (expected to be saved in MongoDB)
+# @name createProduct
+POST {{baseUrl}}/api/products
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "name": "HTTP smoke test product",
+  "description": "Created from class-api.http",
+  "price": 12.5,
+  "quantity": 2
+}
+
+### Read the product back by ID to verify the write
+GET {{baseUrl}}/api/products/{{createProduct.response.body.$._id}}
+Authorization: Bearer {{login.response.body.$.token}}
+
+### List products and confirm the created product is present
+GET {{baseUrl}}/api/products
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Update the created product
+PUT {{baseUrl}}/api/products/{{createProduct.response.body.$._id}}
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "price": 13.5
+}
+
+### Delete the test product to avoid leaving test data behind
+DELETE {{baseUrl}}/api/products/{{createProduct.response.body.$._id}}
+Authorization: Bearer {{login.response.body.$.token}}
