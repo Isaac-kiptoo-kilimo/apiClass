@@ -2,6 +2,7 @@
  * SOAP Payment API
  *   Endpoint: POST /soap/payment     (Content-Type: text/xml)
  *   Contract: GET  /soap/payment?wsdl
+ *   Tester:   GET  /soap/payment         (open in a browser)
  *
  * Auth (any one of):
  *   - HTTP headers, same as REST: Authorization: Bearer <jwt> | Basic <base64> | X-API-Key
@@ -96,7 +97,33 @@ function attachSoap(httpServer, port) {
   const wsdl = fs
     .readFileSync(path.join(__dirname, "payment.wsdl"), "utf8")
     .replace("{{SOAP_LOCATION}}", `${baseUrl}${SOAP_PATH}`);
-  return soap.listen(httpServer, SOAP_PATH, service, wsdl);
+  // node-soap installs its request listener once the WSDL is parsed, so wrap it from the ready callback
+  return soap.listen(httpServer, {
+    path: SOAP_PATH,
+    services: service,
+    xml: wsdl,
+    callback: (err) => {
+      if (err) return console.error("SOAP setup failed:", err);
+      serveTesterPage(httpServer);
+    },
+  });
+}
+
+// A plain browser GET on /soap/payment (no ?wsdl) shows an interactive tester page.
+// node-soap otherwise answers such a GET with an empty body.
+const TESTER_HTML = fs.readFileSync(path.join(__dirname, "tester.html"));
+function serveTesterPage(httpServer) {
+  const listeners = httpServer.listeners("request").slice();
+  httpServer.removeAllListeners("request");
+  httpServer.on("request", (req, res) => {
+    const [pathname, query = ""] = req.url.split("?");
+    const isPage = req.method === "GET" && pathname.replace(/\/$/, "") === SOAP_PATH && !query.toLowerCase().startsWith("wsdl");
+    if (isPage) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(TESTER_HTML);
+    }
+    for (const listener of listeners) listener.call(httpServer, req, res);
+  });
 }
 
 module.exports = { attachSoap, SOAP_PATH };

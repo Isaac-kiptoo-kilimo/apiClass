@@ -83,7 +83,7 @@ All three share the same services (`services/`), so the rules are identical ever
 | Style | Where | Try it |
 |---|---|---|
 | REST | `/api/...` | Swagger at `/api-docs` |
-| SOAP (payments) | `POST /soap/payment`, contract at `/soap/payment?wsdl` | `class-api.http`, SoapUI or Postman (import the WSDL) |
+| SOAP (payments) | `POST /soap/payment`, contract at `/soap/payment?wsdl` | Open `/soap/payment` in a browser for the built-in tester, or use `class-api.http`, SoapUI or Postman (import the WSDL) |
 | GraphQL | `POST /graphql` | open `/graphql` in a browser (GraphiQL) |
 
 ## 8. Payments (simulated gateway)

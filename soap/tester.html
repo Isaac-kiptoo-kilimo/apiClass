@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOAP Payment API – Tester</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --border:#d9dde3; --text:#1d2430; --muted:#6b7380; --accent:#2f6fde; --ok:#1d8a4a; --err:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; background:#1d2430; color:#fff; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:18px; }
+  header a { color:#9cc0ff; }
+  main { max-width:1200px; margin:0 auto; padding:20px 24px; display:grid; gap:16px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:16px; }
+  section.full { grid-column: 1 / -1; }
+  h2 { margin:0 0 12px; font-size:15px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+  input, select, textarea { width:100%; padding:7px 9px; border:1px solid var(--border); border-radius:6px; font:inherit; background:#fff; color:inherit; }
+  textarea { font:12.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; min-height:360px; resize:vertical; white-space:pre; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  .ops { display:flex; flex-wrap:wrap; gap:6px; }
+  .ops button { flex:none; }
+  button { padding:7px 14px; border:1px solid var(--border); border-radius:6px; background:#fff; cursor:pointer; font:inherit; }
+  button.active { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .hint { font-size:12px; color:var(--muted); margin:6px 0 0; }
+  .status { font-weight:600; margin-bottom:6px; }
+  .status.ok { color:var(--ok); } .status.err { color:var(--err); }
+  pre { margin:0; background:#0f1520; color:#d7e0ee; padding:12px; border-radius:6px; overflow:auto; min-height:360px; font:12.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  code { background:#eef1f5; padding:1px 5px; border-radius:4px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SOAP Payment API – Tester</h1>
+  <span>Endpoint: <code id="endpoint" style="background:transparent;color:#fff"></code></span>
+  <a href="?wsdl" target="_blank">View WSDL</a>
+  <a href="/api-docs">REST Swagger</a>
+</header>
+
+<main>
+  <section>
+    <h2>1. Operation</h2>
+    <div class="ops" id="ops"></div>
+    <p class="hint">Test cards: <code>4242424242424242</code> approved · <code>4000000000000002</code> declined · <code>4000000000009995</code> insufficient funds. Any future expiry and any 3-digit CVV.</p>
+  </section>
+
+  <section>
+    <h2>2. Authentication</h2>
+    <label for="authType">Method</label>
+    <select id="authType">
+      <option value="basic">HTTP Basic (email + password)</option>
+      <option value="wsse">WS-Security UsernameToken (in SOAP header)</option>
+      <option value="bearer">Bearer JWT</option>
+      <option value="apikey">API key (X-API-Key)</option>
+      <option value="none">None</option>
+    </select>
+    <div id="credFields" class="row">
+      <div><label for="email">Email</label><input id="email" autocomplete="username"></div>
+      <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
+    </div>
+    <div id="tokenField" class="hidden">
+      <label for="token" id="tokenLabel">Token</label>
+      <input id="token" placeholder="paste value">
+      <p class="hint" id="tokenHint"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Request envelope <span style="font-weight:400;color:var(--muted)">(editable)</span></h2>
+    <textarea id="request" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="send">Send request</button>
+      <button id="reset" style="flex:none">Reset template</button>
+    </div>
+    <p class="hint">Sent as <code>POST</code> with <code>Content-Type: text/xml</code> and the matching <code>SOAPAction</code> header.</p>
+  </section>
+
+  <section>
+    <h2>4. Response</h2>
+    <div class="status" id="status">No request sent yet.</div>
+    <pre id="response"></pre>
+  </section>
+</main>
+
+<script>
+(function () {
+  var NS = "http://classapi.example.com/payment";
+  var ENDPOINT = window.location.pathname;
+  document.getElementById("endpoint").textContent = window.location.origin + ENDPOINT;
+
+  var BODIES = {
+    ProcessPayment:
+      "    <pay:ProcessPayment>\n" +
+      "      <pay:cardNumber>4242424242424242</pay:cardNumber>\n" +
+      "      <pay:expiryMonth>12</pay:expiryMonth>\n" +
+      "      <pay:expiryYear>2030</pay:expiryYear>\n" +
+      "      <pay:cvv>123</pay:cvv>\n" +
+      "      <pay:currency>KES</pay:currency>\n" +
+      "      <pay:amount>1500</pay:amount>\n" +
+      "      <pay:description>Class fees</pay:description>\n" +
+      "      <!-- or pay for a product instead of an amount: -->\n" +
+      "      <!-- <pay:productId>PRODUCT_ID</pay:productId><pay:quantity>1</pay:quantity> -->\n" +
+      "    </pay:ProcessPayment>",
+    GetPaymentStatus:
+      "    <pay:GetPaymentStatus>\n      <pay:reference>PASTE-REFERENCE</pay:reference>\n    </pay:GetPaymentStatus>",
+    ListPayments: "    <pay:ListPayments/>",
+    RefundPayment:
+      "    <pay:RefundPayment>\n      <pay:reference>PASTE-REFERENCE</pay:reference>\n    </pay:RefundPayment>"
+  };
+
+  var current = "ProcessPayment";
+  var $ = function (id) { return document.getElementById(id); };
+  var reqBox = $("request"), authType = $("authType");
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function header() {
+    if (authType.value !== "wsse") return "  <soapenv:Header/>\n";
+    return "  <soapenv:Header>\n" +
+      "    <wsse:Security xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\">\n" +
+      "      <wsse:UsernameToken>\n" +
+      "        <wsse:Username>" + esc($("email").value || "you@example.com") + "</wsse:Username>\n" +
+      "        <wsse:Password>" + esc($("password").value ? "********" : "password") + "</wsse:Password>\n" +
+      "      </wsse:UsernameToken>\n" +
+      "    </wsse:Security>\n" +
+      "  </soapenv:Header>\n";
+  }
+
+  function template() {
+    return "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:pay=\"" + NS + "\">\n" +
+      header() +
+      "  <soapenv:Body>\n" + BODIES[current] + "\n  </soapenv:Body>\n</soapenv:Envelope>";
+  }
+
+  // Keep the WS-Security header in the editor in sync without wiping the user's body edits
+  function syncHeader() {
+    var xml = reqBox.value;
+    var re = /  <soapenv:Header\/>\n|  <soapenv:Header>[\s\S]*?<\/soapenv:Header>\n/;
+    reqBox.value = re.test(xml) ? xml.replace(re, header()) : template();
+  }
+
+  var opsEl = $("ops");
+  Object.keys(BODIES).forEach(function (op) {
+    var b = document.createElement("button");
+    b.textContent = op;
+    b.onclick = function () {
+      current = op;
+      Array.prototype.forEach.call(opsEl.children, function (c) { c.classList.toggle("active", c === b); });
+      reqBox.value = template();
+    };
+    if (op === current) b.classList.add("active");
+    opsEl.appendChild(b);
+  });
+
+  function updateAuthFields() {
+    var t = authType.value;
+    $("credFields").classList.toggle("hidden", !(t === "basic" || t === "wsse"));
+    $("tokenField").classList.toggle("hidden", !(t === "bearer" || t === "apikey"));
+    $("tokenLabel").textContent = t === "apikey" ? "API key" : "JWT access token";
+    $("tokenHint").innerHTML = t === "apikey"
+      ? "Create one with <code>POST /api/auth/api-key</code>."
+      : "Get one from <code>POST /api/auth/login</code> (Swagger at /api-docs).";
+    syncHeader();
+  }
+  authType.onchange = updateAuthFields;
+  $("email").oninput = function () { if (authType.value === "wsse") syncHeader(); };
+  $("password").oninput = function () { if (authType.value === "wsse") syncHeader(); };
+  $("reset").onclick = function () { reqBox.value = template(); };
+
+  function pretty(xml) {
+    var out = "", pad = 0;
+    xml.replace(/>\s*</g, ">\n<").split("\n").forEach(function (line) {
+      if (/^<\/\w/.test(line)) pad = Math.max(pad - 1, 0);
+      out += "  ".repeat(pad) + line + "\n";
+      if (/^<\w[^>]*[^\/]>$/.test(line) && !/<\/\w[^>]*>$/.test(line)) pad++;
+    });
+    return out.trim();
+  }
+
+  $("send").onclick = function () {
+    var btn = this, t = authType.value;
+    var headers = { "Content-Type": "text/xml; charset=utf-8", "SOAPAction": NS + "/" + current };
+    var body = reqBox.value;
+    if (t === "basic") headers.Authorization = "Basic " + btoa(unescape(encodeURIComponent($("email").value + ":" + $("password").value)));
+    if (t === "bearer") headers.Authorization = "Bearer " + $("token").value.trim().replace(/^Bearer\s+/i, "");
+    if (t === "apikey") headers["X-API-Key"] = $("token").value.trim();
+    // The editor shows a masked password; put the real one in only when sending
+    if (t === "wsse") body = body.replace(/<wsse:Password>[^<]*<\/wsse:Password>/, "<wsse:Password>" + esc($("password").value) + "</wsse:Password>");
+
+    btn.disabled = true;
+    var status = $("status");
+    status.className = "status"; status.textContent = "Sending…";
+    var started = performance.now();
+    fetch(ENDPOINT, { method: "POST", headers: headers, body: body })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var ms = Math.round(performance.now() - started);
+          var fault = /<(\w+:)?Fault>/.test(text);
+          status.className = "status " + (res.ok && !fault ? "ok" : "err");
+          status.textContent = "HTTP " + res.status + " " + res.statusText + (fault ? " · SOAP Fault" : "") + " · " + ms + " ms";
+          $("response").textContent = text ? pretty(text) : "(empty body)";
+        });
+      })
+      .catch(function (e) {
+        status.className = "status err";
+        status.textContent = "Network error: " + e.message;
+        $("response").textContent = "";
+      })
+      .finally(function () { btn.disabled = false; });
+  };
+
+  updateAuthFields();
+  reqBox.value = template();
+})();
+</script>
+</body>
+</html>
