@@ -1,16 +1,19 @@
-const jwt = require("jsonwebtoken");
+const { resolveUser } = require("../services/auth");
+const { httpStatus } = require("../utils/errors");
 
-// Checks the Bearer token and attaches { id, role } to req.user
-function authenticate(req, res, next) {
-  const header = req.headers.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : null;
-  if (!token) return res.status(401).json({ message: "No token provided" });
-
+// Accepts Bearer JWT, Basic (email:password) or X-API-Key and attaches { id, role, method } to req.user
+async function authenticate(req, res, next) {
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await resolveUser(req.headers);
+    if (!user) {
+      return res.status(401).json({
+        message: "No credentials provided (use Bearer token, Basic auth or X-API-Key)",
+      });
+    }
+    req.user = user;
     next();
-  } catch {
-    res.status(401).json({ message: "Invalid or expired token" });
+  } catch (err) {
+    res.status(httpStatus(err)).json({ message: err.message });
   }
 }
 
@@ -24,4 +27,13 @@ function authorize(...roles) {
   };
 }
 
-module.exports = { authenticate, authorize };
+// OAuth / JWT Bearer scope check for REST: GET needs "read", anything else needs "write"
+function scopeByMethod(req, res, next) {
+  const needed = req.method === "GET" ? "read" : "write";
+  if (req.user.scopes && !req.user.scopes.includes(needed)) {
+    return res.status(403).json({ message: `Token is missing the "${needed}" scope` });
+  }
+  next();
+}
+
+module.exports = { authenticate, authorize, scopeByMethod };

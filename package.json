@@ -1,21 +1,26 @@
 {
   "name": "class-api",
   "version": "1.0.0",
-  "description": "Simple REST API with JWT auth, roles, CRUD and Swagger docs",
+  "description": "Class API: REST + GraphQL + SOAP with JWT, refresh token, Basic, API key, OAuth 2.1 and JWT Bearer auth",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test:api": "node scripts/test-api.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "graphql": "^16.15.0",
+    "graphql-http": "^1.23.1",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.5.1",
+    "soap": "^1.14.2",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1"
   }

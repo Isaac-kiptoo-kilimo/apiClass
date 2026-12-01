@@ -10,7 +10,7 @@ GET {{baseUrl}}/api/health
 
 ### Log in as the seeded admin
 # @name login
-POST {{baseUrl}}/api/auth/login
+POST https://qapitestingclass.onrender.com/api/auth/login
 Content-Type: application/json
 
 {
@@ -84,3 +84,236 @@ Content-Type: application/json
 ### Delete the test product to avoid leaving test data behind
 DELETE {{baseUrl}}/api/products/{{createProduct.response.body.$._id}}
 Authorization: Bearer {{login.response.body.$.token}}
+
+###############################################################################
+# OTHER AUTH TYPES
+###############################################################################
+
+### Refresh: swap the refresh token from login for a new access token
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{login.response.body.$.refreshToken}}"
+}
+
+### Who am I? (shows which auth method was used)
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{login.response.body.$.token}}
+
+### HTTP Basic auth: the client encodes email:password as base64 for you
+GET {{baseUrl}}/api/auth/me
+Authorization: Basic {{adminEmail}} {{adminPassword}}
+
+### Create an API key (shown only once)
+# @name apiKey
+POST {{baseUrl}}/api/auth/api-key
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Use the API key
+GET {{baseUrl}}/api/products
+X-API-Key: {{apiKey.response.body.$.apiKey}}
+
+### Revoke the API key
+DELETE {{baseUrl}}/api/auth/api-key
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Logout (revokes the refresh token)
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{login.response.body.$.token}}
+
+###############################################################################
+# SOAP PAYMENTS  (WSDL: {{baseUrl}}/soap/payment?wsdl)
+# Test cards: 4242424242424242 ok | 4000000000000002 declined | 4000000000009995 insufficient funds
+###############################################################################
+
+### Get the WSDL contract
+GET {{baseUrl}}/soap/payment?wsdl
+
+### Pay a free amount (auth via HTTP header)
+# @name soapPay
+POST {{baseUrl}}/soap/payment
+Content-Type: text/xml; charset=utf-8
+SOAPAction: http://classapi.example.com/payment/ProcessPayment
+Authorization: Bearer {{login.response.body.$.token}}
+
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:pay="http://classapi.example.com/payment">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <pay:ProcessPayment>
+      <pay:cardNumber>4242424242424242</pay:cardNumber>
+      <pay:expiryMonth>12</pay:expiryMonth>
+      <pay:expiryYear>2030</pay:expiryYear>
+      <pay:cvv>123</pay:cvv>
+      <pay:currency>KES</pay:currency>
+      <pay:amount>1500</pay:amount>
+      <pay:description>Class fees</pay:description>
+    </pay:ProcessPayment>
+  </soapenv:Body>
+</soapenv:Envelope>
+
+### Buy a product (amount = price x quantity, stock goes down)
+POST {{baseUrl}}/soap/payment
+Content-Type: text/xml; charset=utf-8
+SOAPAction: http://classapi.example.com/payment/ProcessPayment
+Authorization: Bearer {{login.response.body.$.token}}
+
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:pay="http://classapi.example.com/payment">
+  <soapenv:Body>
+    <pay:ProcessPayment>
+      <pay:cardNumber>4242424242424242</pay:cardNumber>
+      <pay:expiryMonth>12</pay:expiryMonth>
+      <pay:expiryYear>2030</pay:expiryYear>
+      <pay:cvv>123</pay:cvv>
+      <pay:productId>{{createProduct.response.body.$._id}}</pay:productId>
+      <pay:quantity>1</pay:quantity>
+    </pay:ProcessPayment>
+  </soapenv:Body>
+</soapenv:Envelope>
+
+### Check a payment, authenticating with WS-Security UsernameToken (classic SOAP auth)
+POST {{baseUrl}}/soap/payment
+Content-Type: text/xml; charset=utf-8
+SOAPAction: http://classapi.example.com/payment/GetPaymentStatus
+
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:pay="http://classapi.example.com/payment"
+  xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">
+  <soapenv:Header>
+    <wsse:Security>
+      <wsse:UsernameToken>
+        <wsse:Username>{{adminEmail}}</wsse:Username>
+        <wsse:Password>{{adminPassword}}</wsse:Password>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </soapenv:Header>
+  <soapenv:Body>
+    <pay:GetPaymentStatus>
+      <pay:reference>PASTE-REFERENCE-FROM-ProcessPayment</pay:reference>
+    </pay:GetPaymentStatus>
+  </soapenv:Body>
+</soapenv:Envelope>
+
+### List payments (users see their own, admins see all)
+POST {{baseUrl}}/soap/payment
+Content-Type: text/xml; charset=utf-8
+SOAPAction: http://classapi.example.com/payment/ListPayments
+Authorization: Bearer {{login.response.body.$.token}}
+
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:pay="http://classapi.example.com/payment">
+  <soapenv:Body><pay:ListPayments/></soapenv:Body>
+</soapenv:Envelope>
+
+### Refund (admin only; stock is put back)
+POST {{baseUrl}}/soap/payment
+Content-Type: text/xml; charset=utf-8
+SOAPAction: http://classapi.example.com/payment/RefundPayment
+Authorization: Bearer {{login.response.body.$.token}}
+
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:pay="http://classapi.example.com/payment">
+  <soapenv:Body>
+    <pay:RefundPayment>
+      <pay:reference>PASTE-REFERENCE-FROM-ProcessPayment</pay:reference>
+    </pay:RefundPayment>
+  </soapenv:Body>
+</soapenv:Envelope>
+
+###############################################################################
+# GRAPHQL  (open {{baseUrl}}/graphql in a browser for the GraphiQL playground)
+###############################################################################
+
+### GraphQL login
+POST {{baseUrl}}/graphql
+Content-Type: application/json
+
+{
+  "query": "mutation($e:String!,$p:String!){ login(email:$e, password:$p){ token refreshToken user { id name role } } }",
+  "variables": { "e": "{{adminEmail}}", "p": "{{adminPassword}}" }
+}
+
+### GraphQL: who am I + products in ONE request
+POST {{baseUrl}}/graphql
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.$.token}}
+
+{
+  "query": "{ me { user { name role } authMethod } products { id name price quantity } }"
+}
+
+### GraphQL: make a payment
+POST {{baseUrl}}/graphql
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.$.token}}
+
+{
+  "query": "mutation($i: PaymentInput!){ makePayment(input:$i){ reference status amount currency cardBrand cardLast4 failureReason } }",
+  "variables": { "i": { "cardNumber": "4242424242424242", "expiryMonth": 12, "expiryYear": 2030, "cvv": "123", "amount": 25, "currency": "USD" } }
+}
+
+### GraphQL: my payments
+POST {{baseUrl}}/graphql
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.$.token}}
+
+{
+  "query": "{ payments { reference status amount currency createdAt } }"
+}
+
+###############################################################################
+# OAUTH 2.1  (easiest in Postman: Authorization -> OAuth 2.0, see README section 9)
+###############################################################################
+
+### Discovery document
+GET {{baseUrl}}/.well-known/oauth-authorization-server
+
+### Register an OAuth client (+ HS256 key for JWT Bearer). Secrets are shown ONCE.
+# @name oauthClient
+POST {{baseUrl}}/oauth/clients
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "name": "Postman",
+  "redirectUris": ["https://oauth.pstmn.io/v1/callback", "https://oauth.pstmn.io/v1/browser-callback"],
+  "jwtAlgorithm": "HS256"
+}
+
+### Client credentials grant (machine-to-machine)
+# @name ccToken
+POST {{baseUrl}}/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id={{oauthClient.response.body.$.client.clientId}}&client_secret={{oauthClient.response.body.$.clientSecret}}&scope=read
+
+### Use the OAuth access token (scope "read": GET works, POST would be 403)
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{ccToken.response.body.$.access_token}}
+
+### Authorization Code + PKCE: open this URL in a browser, log in, copy "code" from the redirect.
+# Test PKCE pair (verifier -> S256 challenge):
+#   code_verifier  = dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+#   code_challenge = E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+# {{baseUrl}}/oauth/authorize?response_type=code&client_id=<clientId>&redirect_uri=https%3A%2F%2Foauth.pstmn.io%2Fv1%2Fcallback&scope=read%20write%20payments&state=xyz&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256
+
+### Exchange the code (paste it below)
+# @name codeToken
+POST {{baseUrl}}/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&code=PASTE_CODE&redirect_uri=https%3A%2F%2Foauth.pstmn.io%2Fv1%2Fcallback&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk&client_id={{oauthClient.response.body.$.client.clientId}}&client_secret={{oauthClient.response.body.$.clientSecret}}
+
+### Refresh (returns a NEW refresh token; the old one stops working)
+POST {{baseUrl}}/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&refresh_token={{codeToken.response.body.$.refresh_token}}&client_id={{oauthClient.response.body.$.client.clientId}}&client_secret={{oauthClient.response.body.$.clientSecret}}
+
+### Revoke a refresh token
+POST {{baseUrl}}/oauth/revoke
+Content-Type: application/x-www-form-urlencoded
+
+token={{codeToken.response.body.$.refresh_token}}&client_id={{oauthClient.response.body.$.client.clientId}}&client_secret={{oauthClient.response.body.$.clientSecret}}
+
+# JWT BEARER: the client signs its own JWT, so use Postman (Authorization -> JWT Bearer,
+# HS256, secret = jwtSecret from "Register an OAuth client", payload {"iss":"<clientId>","iat":{{$timestamp}}}).
+# See README section 10.
+

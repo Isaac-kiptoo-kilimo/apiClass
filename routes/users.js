@@ -1,10 +1,10 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const User = require("../models/User");
-const { authenticate, authorize } = require("../middleware/auth");
+const { authenticate, authorize, scopeByMethod } = require("../middleware/auth");
 
 const router = express.Router();
-router.use(authenticate, authorize("admin")); // admin only
+router.use(authenticate, authorize("admin"), scopeByMethod); // admin only
 
 const isValidId = (id) => /^[a-f\d]{24}$/i.test(id);
 
@@ -14,7 +14,7 @@ const isValidId = (id) => /^[a-f\d]{24}$/i.test(id);
  *   get:
  *     tags: [Users]
  *     summary: List all users (admin only)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     responses:
  *       200: { description: Array of users (without passwords) }
  *       403: { description: Admin only }
@@ -29,7 +29,7 @@ router.get("/", async (req, res) => {
  *   get:
  *     tags: [Users]
  *     summary: Get one user (admin only)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *     responses:
@@ -50,7 +50,7 @@ router.get("/:id", async (req, res) => {
  *   patch:
  *     tags: [Users]
  *     summary: Update a user's name, email, or password (admin only)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *     requestBody:
@@ -111,7 +111,7 @@ router.patch("/:id", async (req, res) => {
  *   delete:
  *     tags: [Users]
  *     summary: Delete a user (admin only)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *     responses:
@@ -132,7 +132,7 @@ router.delete("/:id", async (req, res) => {
  *   patch:
  *     tags: [Users]
  *     summary: Change a user's role (admin only)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *     requestBody:

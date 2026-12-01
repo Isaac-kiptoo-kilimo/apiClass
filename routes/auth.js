@@ -1,20 +1,26 @@
 const express = require("express");
-const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
-const User = require("../models/User");
+const auth = require("../services/auth");
+const { authenticate } = require("../middleware/auth");
+const { httpStatus } = require("../utils/errors");
 
 const router = express.Router();
 
-const signToken = (user) =>
-  jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || "1d",
-  });
+// Small helper: run a service call and turn AppErrors into HTTP responses
+const handle = (fn) => async (req, res) => {
+  try {
+    await fn(req, res);
+  } catch (err) {
+    res.status(httpStatus(err)).json({ message: err.message });
+  }
+};
 
 /**
  * @openapi
  * tags:
  *   - name: Auth
- *     description: Register and login
+ *     description: |
+ *       Register, login and the other auth types. Every protected endpoint accepts ANY of:
+ *       **Bearer JWT**, **Basic** (email:password) or an **X-API-Key** header.
  *   - name: Products
  *     description: Product CRUD (login required)
  *   - name: Users
@@ -42,32 +48,20 @@ const signToken = (user) =>
  *       201: { description: Account created }
  *       400: { description: Validation error or email already used }
  */
-router.post("/register", async (req, res) => {
-  try {
-    const { name, email, password } = req.body;
-    if (!name || !email || !password || password.length < 6) {
-      return res.status(400).json({ message: "name, email and password (min 6 chars) are required" });
-    }
-    if (await User.findOne({ email })) {
-      return res.status(400).json({ message: "Email already registered" });
-    }
-    const hashed = await bcrypt.hash(password, 10);
-    const user = await User.create({ name, email, password: hashed, role: "user" });
-    res.status(201).json({
-      message: "Account created",
-      user: { id: user._id, name: user.name, email: user.email, role: user.role },
-    });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
+router.post(
+  "/register",
+  handle(async (req, res) => {
+    const user = await auth.register(req.body || {});
+    res.status(201).json({ message: "Account created", user });
+  })
+);
 
 /**
  * @openapi
  * /api/auth/login:
  *   post:
  *     tags: [Auth]
- *     summary: Login and receive a JWT token
+ *     summary: Login and receive a JWT access token + a refresh token
  *     requestBody:
  *       required: true
  *       content:
@@ -79,23 +73,124 @@ router.post("/register", async (req, res) => {
  *               email: { type: string, example: admin@example.com }
  *               password: { type: string, example: Admin123! }
  *     responses:
- *       200: { description: Returns token and user info }
+ *       200: { description: Returns token, refreshToken and user info }
  *       401: { description: Invalid credentials }
  */
-router.post("/login", async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    const user = await User.findOne({ email });
-    if (!user || !(await bcrypt.compare(password || "", user.password))) {
-      return res.status(401).json({ message: "Invalid email or password" });
-    }
+router.post(
+  "/login",
+  handle(async (req, res) => {
+    res.json(await auth.login(req.body || {}));
+  })
+);
+
+/**
+ * @openapi
+ * /api/auth/refresh:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Exchange a refresh token for a new access token (the refresh token is rotated)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [refreshToken]
+ *             properties:
+ *               refreshToken: { type: string }
+ *     responses:
+ *       200: { description: New token and NEW refreshToken (the old one stops working) }
+ *       401: { description: Invalid or expired refresh token }
+ */
+router.post(
+  "/refresh",
+  handle(async (req, res) => {
+    res.json(await auth.refresh((req.body || {}).refreshToken));
+  })
+);
+
+/**
+ * @openapi
+ * /api/auth/logout:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Revoke your refresh token
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }]
+ *     responses:
+ *       200: { description: Logged out }
+ */
+router.post(
+  "/logout",
+  authenticate,
+  handle(async (req, res) => {
+    await auth.logout(req.user.id);
+    res.json({ message: "Logged out; refresh token revoked" });
+  })
+);
+
+/**
+ * @openapi
+ * /api/auth/me:
+ *   get:
+ *     tags: [Auth]
+ *     summary: Who am I? Shows which auth method you used
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }]
+ *     responses:
+ *       200: { description: Current user and authMethod (bearer, basic or apiKey) }
+ *       401: { description: Missing or bad credentials }
+ */
+router.get(
+  "/me",
+  authenticate,
+  handle(async (req, res) => {
+    const user = await auth.getUser(req.user.id);
     res.json({
-      token: signToken(user),
-      user: { id: user._id, name: user.name, email: user.email, role: user.role },
+      user: auth.publicUser(user),
+      authMethod: req.user.method,
+      scopes: req.user.scopes, // null = not limited
+      clientId: req.user.clientId,
+      hasApiKey: Boolean(user.apiKeyPrefix),
     });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
+  })
+);
+
+/**
+ * @openapi
+ * /api/auth/api-key:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Create (or rotate) your API key. It is shown ONLY ONCE.
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }]
+ *     responses:
+ *       201: { description: The new apiKey; send it later as the X-API-Key header }
+ *   delete:
+ *     tags: [Auth]
+ *     summary: Revoke your API key
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }]
+ *     responses:
+ *       200: { description: API key revoked }
+ */
+router.post(
+  "/api-key",
+  authenticate,
+  handle(async (req, res) => {
+    auth.assertNotDelegated(req.user);
+    const { apiKey } = await auth.createApiKey(req.user.id);
+    res.status(201).json({
+      apiKey,
+      message: "Store this key now; it will not be shown again. Send it as the X-API-Key header.",
+    });
+  })
+);
+
+router.delete(
+  "/api-key",
+  authenticate,
+  handle(async (req, res) => {
+    auth.assertNotDelegated(req.user);
+    await auth.revokeApiKey(req.user.id);
+    res.json({ message: "API key revoked" });
+  })
+);
 
 module.exports = router;

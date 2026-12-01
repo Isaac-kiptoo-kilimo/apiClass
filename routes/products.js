@@ -1,9 +1,9 @@
 const express = require("express");
 const Product = require("../models/Product");
-const { authenticate, authorize } = require("../middleware/auth");
+const { authenticate, authorize, scopeByMethod } = require("../middleware/auth");
 
 const router = express.Router();
-router.use(authenticate); // every product route needs login
+router.use(authenticate, scopeByMethod); // every product route needs login (+ scope for OAuth tokens)
 
 const isValidId = (id) => /^[a-f\d]{24}$/i.test(id);
 
@@ -13,7 +13,7 @@ const isValidId = (id) => /^[a-f\d]{24}$/i.test(id);
  *   get:
  *     tags: [Products]
  *     summary: List all products (admin and user)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     responses:
  *       200:
  *         description: Array of products
@@ -34,7 +34,7 @@ router.get("/", async (req, res) => {
  *   get:
  *     tags: [Products]
  *     summary: View one product (admin and user)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *     responses:
@@ -58,7 +58,7 @@ router.get("/:id", async (req, res) => {
  *   post:
  *     tags: [Products]
  *     summary: Create a product (admin and user)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     requestBody:
  *       required: true
  *       content:
@@ -90,7 +90,7 @@ router.post("/", async (req, res) => {
  *   put:
  *     tags: [Products]
  *     summary: Edit a product (admin - any, user - only their own)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *     requestBody:
@@ -135,7 +135,7 @@ router.put("/:id", async (req, res) => {
  *   delete:
  *     tags: [Products]
  *     summary: Delete a product (admin only)
- *     security: [{ bearerAuth: [] }]
+ *     security: [{ bearerAuth: [] }, { basicAuth: [] }, { apiKeyAuth: [] }, { oauth2: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string } }
  *     responses:
