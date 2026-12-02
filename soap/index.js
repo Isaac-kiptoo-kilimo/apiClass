@@ -92,11 +92,21 @@ const service = {
   },
 };
 
+const WSDL_TEMPLATE = fs.readFileSync(path.join(__dirname, "payment.wsdl"), "utf8");
+const wsdlFor = (baseUrl) => WSDL_TEMPLATE.replace("{{SOAP_LOCATION}}", `${baseUrl.replace(/\/$/, "")}${SOAP_PATH}`);
+
+// The public base URL as the caller sees it: PUBLIC_URL if set, otherwise taken from the
+// request (honouring the X-Forwarded-* headers a hosting proxy such as Render adds).
+function baseUrlFor(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL;
+  const first = (v) => (v || "").split(",")[0].trim();
+  const proto = first(req.headers["x-forwarded-proto"]) || (req.socket.encrypted ? "https" : "http");
+  const host = first(req.headers["x-forwarded-host"]) || req.headers.host;
+  return `${proto}://${host}`;
+}
+
 function attachSoap(httpServer, port) {
-  const baseUrl = process.env.PUBLIC_URL || `http://localhost:${port}`;
-  const wsdl = fs
-    .readFileSync(path.join(__dirname, "payment.wsdl"), "utf8")
-    .replace("{{SOAP_LOCATION}}", `${baseUrl}${SOAP_PATH}`);
+  const wsdl = wsdlFor(process.env.PUBLIC_URL || `http://localhost:${port}`);
   // node-soap installs its request listener once the WSDL is parsed, so wrap it from the ready callback
   return soap.listen(httpServer, {
     path: SOAP_PATH,
@@ -111,14 +121,20 @@ function attachSoap(httpServer, port) {
 
 // A plain browser GET on /soap/payment (no ?wsdl) shows an interactive tester page.
 // node-soap otherwise answers such a GET with an empty body.
+// GET ?wsdl is answered here too, so the soap:address matches the host the client used.
 const TESTER_HTML = fs.readFileSync(path.join(__dirname, "tester.html"));
 function serveTesterPage(httpServer) {
   const listeners = httpServer.listeners("request").slice();
   httpServer.removeAllListeners("request");
   httpServer.on("request", (req, res) => {
     const [pathname, query = ""] = req.url.split("?");
-    const isPage = req.method === "GET" && pathname.replace(/\/$/, "") === SOAP_PATH && !query.toLowerCase().startsWith("wsdl");
-    if (isPage) {
+    const isSoapGet = req.method === "GET" && pathname.replace(/\/$/, "") === SOAP_PATH;
+    const wantsWsdl = query.toLowerCase().startsWith("wsdl");
+    if (isSoapGet && wantsWsdl) {
+      res.writeHead(200, { "Content-Type": "text/xml; charset=utf-8" });
+      return res.end(wsdlFor(baseUrlFor(req)));
+    }
+    if (isSoapGet) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       return res.end(TESTER_HTML);
     }

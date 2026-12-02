@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   PaymentService WSDL (SOAP 1.1, document/literal).
-  The soap:address location below is replaced at startup with this server's URL.
+  The soap:address location below is filled in per request with the URL the client used (or PUBLIC_URL if set).
 -->
 <definitions name="PaymentService"
              targetNamespace="http://classapi.example.com/payment"

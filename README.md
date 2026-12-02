@@ -100,7 +100,7 @@ Use any future expiry and any 3-digit CVV. You can pay for a product (`productId
 
 To use a real provider (Stripe, Paystack, M-Pesa...), replace `chargeCard()` in `services/payments.js`.
 
-Optional env vars: `PUBLIC_URL` (used in the WSDL address when hosted, e.g. `https://your-app.onrender.com`), `REFRESH_TOKEN_DAYS` (default 7).
+Optional env vars: `PUBLIC_URL` (overrides the WSDL address, which otherwise follows the request host, e.g. `https://your-app.onrender.com`), `REFRESH_TOKEN_DAYS` (default 7).
 
 ## 9. OAuth 2.1
 This API is its own OAuth 2.1 authorization server. Discovery document: `/.well-known/oauth-authorization-server`.

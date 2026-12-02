@@ -14,8 +14,8 @@ POST https://qapitestingclass.onrender.com/api/auth/login
 Content-Type: application/json
 
 {
-  "email": "{{adminEmail}}",
-  "password": "{{adminPassword}}"
+  "email": "admin@gmail.com",
+  "password": "Admin123"
 }
 
 ### Register a user (public; role is assigned as "user")
@@ -31,20 +31,20 @@ Content-Type: application/json
 
 ### List all users (admin only; passwords are never returned)
 # @name listUsers
-GET {{baseUrl}}/api/users
-Authorization: Bearer {{login.response.body.$.token}}
+GET https://qapitestingclass.onrender.com/api/users
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZiMDQ0YTJiNjcxNWEwYjNkYjUwYjQ1NSIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc5NjEzODI5OCwiZXhwIjoxNzk2MjI0Njk4fQ.FfLbeFyHP9LxNNaaVjOU8IOY9IKLkAsAxDj1QdVKXAQ
 
 ### Get the newly registered user by ID (admin only)
 GET {{baseUrl}}/api/users/{{registerUser.response.body.$.user.id}}
 Authorization: Bearer {{login.response.body.$.token}}
 
 ### Update the newly registered user's name (admin only)
-PATCH {{baseUrl}}/api/users/{{registerUser.response.body.$.user.id}}
-Authorization: Bearer {{login.response.body.$.token}}
+PATCH https://qapitestingclass.onrender.com/api/users/6b0457028547c6ea7d0ef75a
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZiMDQ0YTJiNjcxNWEwYjNkYjUwYjQ1NSIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc5NjEzODI5OCwiZXhwIjoxNzk2MjI0Njk4fQ.FfLbeFyHP9LxNNaaVjOU8IOY9IKLkAsAxDj1QdVKXAQ
 Content-Type: application/json
 
 {
-  "name": "Updated HTTP Test User"
+  "name": "Updated Irene User"
 }
 
 ### Delete the test user (admin only)
